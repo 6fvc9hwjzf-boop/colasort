@@ -221,8 +221,10 @@
                 "C73 94 80 84 80 70 C80 58 75 50 67 41 C62 35 58 30 58 22 L58 12 Z";
   const LAYER_H = 38;          // Höhe eines Segmentes
   const BOTTOM = 218;          // Flaschenboden
-  const MOUTH = { x: .5, y: 9 / 240 };    // Öffnung oben
-  const PIVOT = { x: .5, y: .55 };        // Drehpunkt beim Kippen
+  const VIEW_W = 100;
+  const VIEW_H = 240;
+  const PIVOT = { x: 50, y: 132 };   // Drehpunkt in Grafik-Koordinaten
+  const MOUTH  = { x: 50, y: 9 };    // Öffnung in Grafik-Koordinaten
 
   const $ = id => document.getElementById(id);
   let game = null;
@@ -477,14 +479,25 @@
     }).join("");
   }
 
-  function mouthPoint(rect, tilt, sign) {
-    const originX = rect.left + rect.width * PIVOT.x;
-    const originY = rect.top + rect.height * PIVOT.y;
-    const reach = (PIVOT.y - MOUTH.y) * rect.height;
-    const rad = tilt * Math.PI / 180;
+  // Die Grafik wird proportional eingepasst und zentriert. Diese Helfer
+  // rechnen Grafik-Punkte deshalb exakt in Bildschirm-Koordinaten um.
+  function bottleGeometry(rect) {
+    const s = Math.min(rect.width / VIEW_W, rect.height / VIEW_H);
+    const ox = (rect.width - VIEW_W * s) / 2;
+    const oy = (rect.height - VIEW_H * s) / 2;
+    const toScreen = point => ({ x: ox + point.x * s, y: oy + point.y * s });
+    return { s, pivot: toScreen(PIVOT), mouth: toScreen(MOUTH) };
+  }
+
+  function rotatePoint(point, pivot, degrees) {
+    const rad = degrees * Math.PI / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const dx = point.x - pivot.x;
+    const dy = point.y - pivot.y;
     return {
-      x: originX + sign * reach * Math.sin(rad),
-      y: originY - reach * Math.cos(rad)
+      x: pivot.x + dx * cos - dy * sin,
+      y: pivot.y + dx * sin + dy * cos
     };
   }
 
@@ -516,6 +529,9 @@
 
     sourceButton.style.visibility = "hidden";
 
+    const sourceGeometry = bottleGeometry(sourceRect);
+    const targetGeometry = bottleGeometry(targetRect);
+
     const flying = sourceButton.cloneNode(true);
     Object.assign(flying.style, {
       position: "fixed",
@@ -527,7 +543,7 @@
       zIndex: "9",
       pointerEvents: "none",
       visibility: "visible",
-      transformOrigin: `${PIVOT.x * 100}% ${PIVOT.y * 100}%`
+      transformOrigin: `${sourceGeometry.pivot.x}px ${sourceGeometry.pivot.y}px`
     });
     document.body.appendChild(flying);
 
@@ -553,6 +569,8 @@
     const moveX = targetRect.left - sourceRect.left;
     const moveY = targetRect.top - sourceRect.top;
     const sign = moveX >= 0 ? 1 : -1;
+    const streamEndX = targetRect.left + targetGeometry.mouth.x;
+    const streamEndY = targetRect.top + targetGeometry.mouth.y;
 
     function frame(now) {
       if (!game || !game.busy) {
@@ -565,22 +583,20 @@
       const travel = Math.min(1, progress / .6);
       const eased = travel * travel * (3 - 2 * travel);
       const tiltProgress = Math.max(0, Math.min(1, (progress - .22) / .45));
-      const tilt = Math.sin(tiltProgress * Math.PI) * 52;
+      const tilt = Math.sin(tiltProgress * Math.PI) * 48;
+      const lift = Math.sin(eased * Math.PI) * 18;
+      const angle = tilt * sign;
 
-      flying.style.left = `${sourceRect.left + moveX * eased}px`;
-      flying.style.top = `${sourceRect.top + moveY * eased - Math.sin(eased * Math.PI) * 18}px`;
-      flying.style.transform = `rotate(${tilt * sign}deg)`;
+      const currentLeft = sourceRect.left + moveX * eased;
+      const currentTop = sourceRect.top + moveY * eased - lift;
+      flying.style.left = `${currentLeft}px`;
+      flying.style.top = `${currentTop}px`;
+      flying.style.transform = `rotate(${angle}deg)`;
 
-      const mouth = mouthPoint({
-        left: sourceRect.left + moveX * eased,
-        top: sourceRect.top + moveY * eased - Math.sin(eased * Math.PI) * 18,
-        width: sourceRect.width,
-        height: sourceRect.height
-      }, tilt, sign);
+      // Öffnung der gekippten Flasche exakt in Bildschirm-Koordinaten
+      const mouthLocal = rotatePoint(sourceGeometry.mouth, sourceGeometry.pivot, angle);
+      const mouth = { x: currentLeft + mouthLocal.x, y: currentTop + mouthLocal.y };
 
-      // Von Flaschenöffnung zu Flaschenöffnung gießen
-      const streamEndX = targetRect.left + targetRect.width * MOUTH.x;
-      const streamEndY = targetRect.top + targetRect.height * MOUTH.y;
       const arc = Math.max(18, Math.abs(streamEndX - mouth.x) * .24);
 
       if (progress > .32 && progress < .85) {
