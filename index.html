@@ -64,10 +64,18 @@
   .progress { height:4px; margin:12px 2px 5px; overflow:hidden; border-radius:8px; background:#ffffff14; }
   .progress-fill { width:0; height:100%; border-radius:inherit; background:linear-gradient(90deg,#ec4545,#ffd06a); transition:width .3s; }
 
-  .board-area { flex:1; min-height:0; display:grid; place-items:center; }
+  .board-area { flex:1; min-height:0; display:grid; place-items:center; padding:4px 0; }
+  .board-frame {
+    width:100%; height:100%; max-height:100%; overflow:hidden;
+    display:grid; place-items:center;
+    border:3px solid #3d4c63; border-radius:22px;
+    background:linear-gradient(180deg,#111826,#0c111b);
+    box-shadow:inset 0 0 30px #00000080, 0 10px 34px #00000066;
+    padding:clamp(6px,1.4vh,14px) 6px;
+  }
   .board {
     width:100%; display:grid; grid-template-columns:repeat(var(--columns,4),minmax(0,1fr));
-    justify-items:center; align-items:center; gap:clamp(5px,2.5vh,18px) 2px; padding:10px 0;
+    justify-items:center; align-items:center; gap:clamp(5px,2.5vh,18px) 2px; padding:4px 0;
   }
 
   .bottle-button {
@@ -75,13 +83,21 @@
     padding:0; border:0; background:transparent; cursor:pointer; touch-action:manipulation;
     transition:transform .2s ease,filter .2s ease;
   }
-  .bottle-button.selected { transform:translateY(-10px); filter:drop-shadow(0 0 11px #74dfff77); }
+  .bottle-button.selected {
+    transform:translateY(-16px) scale(1.05);
+    filter:drop-shadow(0 0 9px #7ee4ffcc) drop-shadow(0 0 22px #7ee4ff55);
+  }
   .bottle-button:focus { outline:none; }
   .bottle-svg { width:100%; height:100%; overflow:visible; }
   .empty-glow { animation:glow 2.4s ease-in-out infinite; }
   @keyframes glow {
     0%,100% { filter:drop-shadow(0 0 2px #7ee4ff10); }
     50% { filter:drop-shadow(0 0 10px #7ee4ff38); }
+  }
+  .select-pulse { animation:select-pulse 1.1s ease-in-out infinite; }
+  @keyframes select-pulse {
+    0%,100% { opacity:.5; }
+    50% { opacity:1; }
   }
   .bottle-label { font:bold 10px Georgia,serif; letter-spacing:1px; fill:white; }
   .cap { animation:cap-in .22s ease-out both; transform-origin:center; }
@@ -160,7 +176,9 @@
   </section>
   <div class="progress"><div class="progress-fill" id="progressFill"></div></div>
 
-  <main class="board-area"><div class="board" id="board"></div></main>
+  <main class="board-area">
+    <div class="board-frame"><div class="board" id="board"></div></div>
+  </main>
 
   <div class="hint" id="hint">Tippe auf eine gefüllte Flasche, dann auf eine passende Flasche.</div>
   <nav class="controls">
@@ -200,7 +218,15 @@
   const COLORS = ["#ef3945","#f57a31","#ffd044","#71c953","#24b8a9",
                   "#3999e8","#7867e9","#d653b5","#b87950","#a2b8c8"];
   const SAVE_KEY = "cola-sort-ipad-save-v2";
-  const SHAPE = "M36 12 Q36 8 40 8 L60 8 Q64 8 64 12 L64 61 Q64 71 70 78 L83 91 Q91 99 91 112 L91 205 Q91 222 76 226 L24 226 Q9 222 9 205 L9 112 Q9 99 17 91 L30 78 Q36 71 36 61 Z";
+  // 0,3-Liter-Konturflasche: schmaler Hals, Schulter, Taillierung, Standboden
+  const SHAPE = "M38 20 L38 34 C38 42 31 47 25 53 C15 62 13 69 13 81 L13 100 " +
+                "C19 108 19 122 13 130 L13 176 C13 196 19 210 26 214 L26 221 " +
+                "L74 221 L74 214 C81 210 87 196 87 176 L87 130 C81 122 81 108 87 100 " +
+                "L87 81 C87 69 85 62 75 53 C69 47 62 42 62 34 L62 20 Z";
+  const LAYER_H = 38;          // Höhe eines Segmentes
+  const BOTTOM = 221;          // Flaschenboden
+  const MOUTH = { x: .5, y: 20 / 240 };   // Öffnung oben
+  const PIVOT = { x: .5, y: .55 };        // Drehpunkt beim Kippen
 
   const $ = id => document.getElementById(id);
   let game = null;
@@ -315,29 +341,39 @@
     // Arrayindex 0 ist der Flaschenboden. Die Farben werden deshalb
     // von unten nach oben gezeichnet und bleiben im Spiel korrekt sortiert.
     const layers = tube.map((color, layerIndex) => {
-      const y = 226 - (layerIndex + 1) * 29;
-      return `<rect x="10" y="${y}" width="80" height="30" fill="${COLORS[color]}"/>`;
+      const y = BOTTOM - (layerIndex + 1) * LAYER_H;
+      return `<rect x="0" y="${y}" width="100" height="${LAYER_H + 2}" fill="${COLORS[color]}"/>`;
     }).join("");
 
     const isFull = tube.length === CAPACITY && tube.every(c => c === tube[0]);
     const selected = game.selected === index ? "selected" : "";
     const empty = tube.length === 0 ? "empty-glow" : "";
 
+    // PET-Optik: feine Konturrippen der 0,3-Liter-Flasche
+    const ribs = `
+      <path d="M14 96 Q50 102 86 96" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="2"/>
+      <path d="M14 130 Q50 136 86 130" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="2"/>
+      <path d="M14 164 Q50 170 86 164" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/>`;
+
     const label = isFull
-      ? `<rect x="14" y="137" width="72" height="26" rx="5" fill="#bd2229" stroke="#ffb2a0" stroke-width="1"/>
-         <text x="50" y="154" text-anchor="middle" class="bottle-label">COLA</text>`
+      ? `<rect x="16" y="118" width="68" height="32" rx="5" fill="#bd2229" stroke="#ffb2a0" stroke-width="1"/>
+         <text x="50" y="138" text-anchor="middle" class="bottle-label">COLA</text>`
       : "";
 
     const cap = isFull
       ? `<g class="cap">
-           <rect x="37" y="3" width="26" height="10" rx="3" fill="#df3b32" stroke="#ff9c75" stroke-width="1"/>
-           <path d="M41 4V12 M47 4V12 M53 4V12 M59 4V12" stroke="#ff9c75" stroke-width="1"/>
+           <rect x="34" y="4" width="32" height="17" rx="3" fill="#df3b32" stroke="#ff9c75" stroke-width="1"/>
+           <path d="M40 5V20 M46 5V20 M52 5V20 M58 5V20" stroke="#ff9c75" stroke-width="1"/>
          </g>`
+      : "";
+
+    const selectedOutline = game.selected === index
+      ? `<path d="${SHAPE}" fill="none" stroke="#8fe3ff" stroke-width="5" class="select-pulse"/>`
       : "";
 
     return `
       <button class="bottle-button ${selected}" data-bottle="${index}" aria-label="Flasche ${index + 1}">
-        <svg class="bottle-svg ${empty}" viewBox="0 0 100 234" role="img">
+        <svg class="bottle-svg ${empty}" viewBox="0 0 100 240" role="img">
           <defs>
             <clipPath id="clip-${index}"><path d="${SHAPE}"/></clipPath>
             <linearGradient id="glass-${index}" x1="0" x2="1">
@@ -349,13 +385,14 @@
           </defs>
           <g clip-path="url(#clip-${index})">
             ${layers}
-            <rect x="0" y="0" width="100" height="234" fill="url(#glass-${index})"/>
-            <path d="M20 102 Q18 105 18 117 L18 204 Q18 216 27 218" fill="none" stroke="#ffffff" stroke-opacity=".4" stroke-width="4" stroke-linecap="round"/>
-            <path d="M78 102 Q82 106 82 117 L82 199" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="3" stroke-linecap="round"/>
+            <rect x="0" y="0" width="100" height="240" fill="url(#glass-${index})"/>
+            <path d="M21 100 Q18 104 18 118 L18 202 Q18 212 25 215" fill="none" stroke="#ffffff" stroke-opacity=".4" stroke-width="4" stroke-linecap="round"/>
+            <path d="M79 100 Q82 106 82 118 L82 198" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="3" stroke-linecap="round"/>
+            ${ribs}
             ${label}
           </g>
           <path d="${SHAPE}" fill="none" stroke="#d9f4ff" stroke-opacity=".62" stroke-width="2.5"/>
-          <path d="M38 9 L62 9 L62 57 Q62 72 72 82" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="2"/>
+          ${selectedOutline}
           ${cap}
         </svg>
       </button>`;
@@ -403,6 +440,17 @@
     render();
   }
 
+  function mouthPoint(rect, tilt, sign) {
+    const originX = rect.left + rect.width * PIVOT.x;
+    const originY = rect.top + rect.height * PIVOT.y;
+    const reach = (PIVOT.y - MOUTH.y) * rect.height;
+    const rad = tilt * Math.PI / 180;
+    return {
+      x: originX + sign * reach * Math.sin(rad),
+      y: originY - reach * Math.cos(rad)
+    };
+  }
+
   function pour(from, to) {
     const source = game.tubes[from];
     const target = game.tubes[to];
@@ -412,13 +460,6 @@
     while (amount < source.length && source[source.length - 1 - amount] === color) amount++;
     amount = Math.min(amount, CAPACITY - target.length);
 
-    const sourceButton = document.querySelector(`[data-bottle="${from}"]`);
-    const targetButton = document.querySelector(`[data-bottle="${to}"]`);
-    if (!sourceButton || !targetButton) return;
-
-    const sourceRect = sourceButton.getBoundingClientRect();
-    const targetRect = targetButton.getBoundingClientRect();
-
     game.history.push({
       tubes: game.tubes.map(tube => tube.slice()),
       moves: game.moves,
@@ -427,6 +468,15 @@
 
     game.selected = null;
     game.busy = true;
+    render();
+
+    const sourceButton = document.querySelector(`[data-bottle="${from}"]`);
+    const targetButton = document.querySelector(`[data-bottle="${to}"]`);
+    if (!sourceButton || !targetButton) { game.busy = false; return; }
+
+    const sourceRect = sourceButton.getBoundingClientRect();
+    const targetRect = targetButton.getBoundingClientRect();
+
     sourceButton.style.visibility = "hidden";
 
     const flying = sourceButton.cloneNode(true);
@@ -440,7 +490,7 @@
       zIndex: "9",
       pointerEvents: "none",
       visibility: "visible",
-      transformOrigin: "50% 13%"
+      transformOrigin: `${PIVOT.x * 100}% ${PIVOT.y * 100}%`
     });
     document.body.appendChild(flying);
 
@@ -449,15 +499,20 @@
     const stream = document.createElementNS("http://www.w3.org/2000/svg", "path");
     stream.setAttribute("fill", "none");
     stream.setAttribute("stroke", COLORS[color]);
-    stream.setAttribute("stroke-width", "7");
+    stream.setAttribute("stroke-width", "8");
     stream.setAttribute("stroke-linecap", "round");
     stream.style.filter = "drop-shadow(0 0 5px #ffffffaa)";
+    stream.style.strokeDasharray = "11 9";
     svg.appendChild(stream);
 
+    // Gluck, gluck, gluck … : fünf Blubb-Töne während des Eingoßens
+    for (let i = 0; i < 5; i++) playGlug(.3 + i * .11);
+
     const start = performance.now();
-    const duration = 760;
+    const duration = 860;
     const moveX = targetRect.left - sourceRect.left;
     const moveY = targetRect.top - sourceRect.top;
+    const sign = moveX >= 0 ? 1 : -1;
 
     function frame(now) {
       if (!game || !game.busy) {
@@ -469,22 +524,29 @@
       const progress = Math.min(1, (now - start) / duration);
       const travel = Math.min(1, progress / .6);
       const eased = travel * travel * (3 - 2 * travel);
-      const tiltProgress = Math.max(0, Math.min(1, (progress - .25) / .42));
-      const tilt = Math.sin(tiltProgress * Math.PI) * 48;
+      const tiltProgress = Math.max(0, Math.min(1, (progress - .22) / .45));
+      const tilt = Math.sin(tiltProgress * Math.PI) * 52;
 
       flying.style.left = `${sourceRect.left + moveX * eased}px`;
-      flying.style.top = `${sourceRect.top + moveY * eased - Math.sin(eased * Math.PI) * 12}px`;
-      flying.style.transform = `rotate(${tilt}deg)`;
+      flying.style.top = `${sourceRect.top + moveY * eased - Math.sin(eased * Math.PI) * 18}px`;
+      flying.style.transform = `rotate(${tilt * sign}deg)`;
 
-      const streamStartX = sourceRect.left + moveX * eased + sourceRect.width * .68;
-      const streamStartY = sourceRect.top + moveY * eased + 34;
-      const streamEndX = targetRect.left + targetRect.width * .5;
-      const streamEndY = targetRect.top + targetRect.height * .68;
-      const arc = Math.max(18, Math.abs(streamEndX - streamStartX) * .24);
+      const mouth = mouthPoint({
+        left: sourceRect.left + moveX * eased,
+        top: sourceRect.top + moveY * eased - Math.sin(eased * Math.PI) * 18,
+        width: sourceRect.width,
+        height: sourceRect.height
+      }, tilt, sign);
 
-      if (progress > .35 && progress < .83) {
+      // Von Flaschenöffnung zu Flaschenöffnung gießen
+      const streamEndX = targetRect.left + targetRect.width * MOUTH.x;
+      const streamEndY = targetRect.top + targetRect.height * (MOUTH.y + .04);
+      const arc = Math.max(18, Math.abs(streamEndX - mouth.x) * .24);
+
+      if (progress > .32 && progress < .85) {
         stream.style.opacity = "1";
-        stream.setAttribute("d", `M ${streamStartX} ${streamStartY} Q ${(streamStartX + streamEndX) / 2} ${Math.min(streamStartY, streamEndY) - arc} ${streamEndX} ${streamEndY}`);
+        stream.setAttribute("d", `M ${mouth.x} ${mouth.y} Q ${(mouth.x + streamEndX) / 2} ${Math.min(mouth.y, streamEndY) - arc} ${streamEndX} ${streamEndY}`);
+        stream.style.strokeDashoffset = String(-((now - start) / 1000 * 90) % 20);
       } else {
         stream.style.opacity = "0";
       }
@@ -611,6 +673,39 @@
   }
   function playWin() {
     [523,659,784,1047].forEach((frequency,index) => tone(frequency,.22,"sine",.045,index*.13));
+  }
+
+  // Ein "Gluck": kurzer abfallender Blubb-Ton wie beim Ausgießen einer Flasche
+  function playGlug(delay = 0) {
+    const context = getAudio();
+    if (!context) return;
+    const time = context.currentTime + delay;
+
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(280, time);
+    oscillator.frequency.exponentialRampToValueAtTime(85, time + .09);
+    gain.gain.setValueAtTime(.0001, time);
+    gain.gain.exponentialRampToValueAtTime(.1, time + .012);
+    gain.gain.exponentialRampToValueAtTime(.001, time + .12);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(time);
+    oscillator.stop(time + .13);
+
+    const overtone = context.createOscillator();
+    const overtoneGain = context.createGain();
+    overtone.type = "sine";
+    overtone.frequency.setValueAtTime(560, time);
+    overtone.frequency.exponentialRampToValueAtTime(190, time + .08);
+    overtoneGain.gain.setValueAtTime(.0001, time);
+    overtoneGain.gain.exponentialRampToValueAtTime(.03, time + .01);
+    overtoneGain.gain.exponentialRampToValueAtTime(.001, time + .09);
+    overtone.connect(overtoneGain);
+    overtoneGain.connect(context.destination);
+    overtone.start(time);
+    overtone.stop(time + .1);
   }
 
   function showLevels() {
