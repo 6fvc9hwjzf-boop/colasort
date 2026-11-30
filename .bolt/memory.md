@@ -13,19 +13,27 @@
 ## Visual design & UX direction
 
 - Interaction model: tap source bottle → tap target bottle to pour colors
+- Bottle shape: iconic curvy cola bottle (waist, belly, neck lip, fine ridges)
 - Bottle states: empty, partially filled, fully filled single-color (gets cap + label)
+- Label text on full bottles: **„RPP"** (not „COLA")
+- Pouring animation: stream originates at source-bottle opening, lands at target-bottle opening; source liquid visibly decreases while target liquid increases proportionally during pour
+- Highlight on selected bottle: soft shadow + subtle steady contour; avoid pulsing bright-blue glow
+- Cap animation plays once on first completion of a bottle; no re-trigger on subsequent actions
+- Sound: glug tones spaced with small pauses between each blub
 - Win condition per level: all bottles sorted (single-color, full)
 - Bottom control bar: Undo, Restart, Level selection
 - Progress persisted on-device (unlocked levels, sound setting) — use localStorage
 
 ## Decisions, constraints & rationale
 
-- Game logic already implemented; work focused on enabling live preview
-- Added missing preview-server project config so the dev preview can launch
-- No gameplay changes were needed this turn
+- Gameplay logic stable; recent work focused on visual fidelity and animation polish
+- Bottle silhouette redone to match iconic cola contour
+- Pour stream reworked to anchor at openings and animate liquid levels live
+- Highlight softened to reduce glare; cap animation gated to fire only on fresh completion
+- No gameplay/logic changes this turn
 
 ## Open questions & assumptions
 
 - Assumes single-player, local-only persistence (no backend)
 - Level count/difficulty progression not yet specified
-- No explicit visual theme/typography/asset details confirmed beyond bottle-cap-label motif
+- No explicit color palette, typography, or background theme confirmed beyond bottle visuals
